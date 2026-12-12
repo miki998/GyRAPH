@@ -31,7 +31,7 @@ full API reference, and the papers behind the methods.
 | --- | --- |
 | **Graph shift operators** | Adjacency, directed Laplacian, advection–diffusion, and time–vertex (joint temporal/spatial) operators — each with normalization options and an automatic Jordan-block perturbation fallback for non-diagonalizable matrices. |
 | **Directed Graph Fourier Transform** | Forward and inverse GFT over complex eigenbases, conjugate-frequency pairing, and frequency ordering by eigenvalue magnitude. |
-| **Filters** | Spectral, polynomial (and dual-polynomial), Chebyshev, Faber, Hilbert, Tikhonov, and Wiener filters — including approximation schemes that avoid an explicit eigendecomposition. |
+| **Filters** | Spectral, polynomial (and dual-polynomial), Chebyshev, Faber, Hilbert, ARMA, Tikhonov, and Wiener filters — including approximation schemes that avoid an explicit eigendecomposition. |
 | **Surrogates & stationarity** | Phase-randomized and structure-preserving surrogate generation, PSD estimation, and stationarity tests for null-hypothesis testing on graph signals. |
 | **Graph construction** | Synthetic generators (cycles, directed tori, asymmetric Erdős–Rényi, vortex and laminar-flow fields) and mesh/surface graphs (sphere, cube, bunny, dragon, hyperbolic paraboloid). |
 | **Metrics & visualization** | Dirichlet energy, total variation, Sobolev and directed-variation smoothness measures; publication-styled plotting for graphs, signals, spectra, meshes and dynamics. |
@@ -140,7 +140,7 @@ gyraph/
 ├── graphs/        Graph container, synthetic generators, mesh & physical-flow graphs
 ├── operators/     Adjacency, Laplacian, advection–diffusion, time–vertex operators;
 │                  Jordan-block and zero-eigenvalue handling
-├── filters/       Spectral, polynomial, Chebyshev, Faber, Hilbert, Tikhonov, Wiener
+├── filters/       Spectral, polynomial, Chebyshev, Faber, Hilbert, ARMA, Tikhonov, Wiener
 ├── surrogates/    Surrogate generation and stationarity/PSD estimation
 ├── stats/         p-values, circular statistics, complex Gaussian sampling
 └── utils/         Numerics, smoothness metrics, plotting, logging configuration

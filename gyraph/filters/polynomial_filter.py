@@ -364,10 +364,14 @@ class DualPolynomialFilter(PolynomialFilter):
                 self.powers_of_R.append(self.powers_of_R[-1] @ R)
 
         elif self.params["filter_type"] == "GQDA":
+            Qm = (
+                self.graph.operator.U
+                @ np.diag(self.graph.operator.V.real)
+                @ np.linalg.pinv(1j * np.diag(self.graph.operator.V.imag))
+                @ self.graph.operator.Uinv
+            ).real
             R = (
-                self.graph.operator.P
-                @ np.linalg.pinv(self.graph.operator.Q)
-                / scale_operator
+                self.graph.operator.P @ Qm / scale_operator
             )  # TODO: in the future remove, this is too ill-posed.
             self.powers_of_R = [np.eye(R.shape[0], dtype=R.dtype)]
             for _ in range(1, order):

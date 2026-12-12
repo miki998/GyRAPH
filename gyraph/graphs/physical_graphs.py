@@ -141,8 +141,8 @@ def create_torus_vortex_graph(
 
     # Add undirected edges
     for edge in G_torus.edges():
-        G_torus_directed.add_edge(edge[0], edge[1])
-        G_torus_directed.add_edge(edge[1], edge[0])
+        G_torus_directed.add_edge(edge[0], edge[1], weight=1)
+        G_torus_directed.add_edge(edge[1], edge[0], weight=1)
 
     # Draw additional edges to form a circle
     # Select points that are within a radius then link them
@@ -184,7 +184,14 @@ def create_torus_vortex_graph(
                 angle_diff = np.angle(c2 / c1)
 
                 if same_radius and (angle_diff < 0):
-                    G_torus_directed.add_edge(node1, node2)
+                    # About half of the vortex edges run along an edge of the
+                    # grid. There the two weights add, so the direction of the
+                    # flow is weighted more heavily than the way back;
+                    # elsewhere this simply creates the edge with weight one.
+                    already = G_torus_directed.get_edge_data(
+                        node1, node2, default={}
+                    ).get("weight", 0)
+                    G_torus_directed.add_edge(node1, node2, weight=already + 1)
 
     return G_torus_directed, pos_torus
 

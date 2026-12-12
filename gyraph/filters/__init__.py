@@ -11,6 +11,7 @@ from .spectral_filter import SpectralFilter  # noqa: F401
 from .graph_filter import GraphFilter  # noqa: F401
 from .chebyshev_filter import ChebyshevFilter, DualChebyshevFilter  # noqa: F401
 from .faber_filter import FaberFilter  # noqa: F401
+from .arma_filter import ARMAFilter  # noqa: F401
 
 
 __all__ = [
@@ -25,4 +26,5 @@ __all__ = [
     "ChebyshevFilter",
     "DualChebyshevFilter",
     "FaberFilter",
+    "ARMAFilter",
 ]

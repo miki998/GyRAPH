@@ -55,6 +55,14 @@ class AdvectionDiffusion(Operator):
     def compute_operator(self, in_degree: bool = True, divergence_free: bool = True):
         """Compute the Advection-Diffusion operator for the graph."""
         if divergence_free:
+            # Keep the edge weights as they were handed in. Normalizing divides
+            # each row by its degree, which makes almost every pair of weights
+            # differ even on an undirected graph, so the measures of how
+            # directed the graph is have to read the original matrix.
+            self.raw_adj_matrix = np.array(
+                self.graph.adj_matrix, dtype=float, copy=True
+            )
+
             # If normalizing, then normalize before computing the Advection Diffusion
             self.graph.adj_matrix = self.sanitize_operator(self.graph.adj_matrix)
             self.graph.adj_matrix = self.normalize_operator(
@@ -256,6 +264,17 @@ class AdvectionDiffusion(Operator):
                 @ np.linalg.pinv(approx_eigvecs)
             ).real
 
+    def commutator_norm(self):
+        """
+        Compute the norm of the commutator of the Advection-Diffusion operator and its transpose.
+        The commutator is defined as [L, L^T] = L * L^T - L^T * L, where L is the Advection-Diffusion operator. The normalize norm of the commutator is computed as ||[L, L^T]||_F / (||L||_F * ||L^T||_F), where ||.||_F is the Frobenius norm.
+        """
+        commutator = self.M @ self.M.T - self.M.T @ self.M
+        commutator_norm = np.linalg.norm(commutator, ord="fro")
+        return commutator_norm / (
+            np.linalg.norm(self.M, ord="fro") * np.linalg.norm(self.M.T, ord="fro")
+        )
+
     def heat_transport_kernel(self, alpha: float, beta: float) -> np.ndarray:
         """
         Compute the heat transport kernel for the Advection-Diffusion operator.
@@ -283,7 +302,7 @@ class AdvectionDiffusion(Operator):
                 "The transport kernel may be unstable due to large alpha. Consider reducing the value of alpha to ensure stability."
             )
 
-        kernel = np.ones(self.graph.N).astype(complex) - kernel_shift
+        kernel = np.exp(-kernel_shift)
         return kernel
 
     def heat_kernel(self, alpha: float) -> np.ndarray:
@@ -298,7 +317,7 @@ class AdvectionDiffusion(Operator):
                 "The heat kernel may be unstable due to large alpha. Consider reducing the value of alpha to ensure stability."
             )
 
-        kernel = np.ones(self.graph.N).astype(complex) - kernel_shift
+        kernel = np.exp(-kernel_shift)
         return kernel
 
     def low_pass_kernel(
@@ -381,3 +400,135 @@ class AdvectionDiffusion(Operator):
         """
         smoothness = sobolev(signal, self.Z, norm=norm, normalize=normalize)
         return smoothness
+
+    def linear_split_function(self, eig: np.ndarray, alpha: float) -> np.ndarray:
+        """
+        Compute the linear split function separating the spectrum into advection dominated eigenvectors and diffusion dominated eigenvectors.
+
+        `eig` is where the function is evaluated: pass `self.V` to classify the
+        eigenvalues, or a grid of complex numbers to draw the split curve.
+        """
+        f = lambda x: alpha * np.imag(x) / np.real(x) * (np.real(x) > 0)  # noqa E731
+
+        return f(eig)
+
+    def root_split_function(
+        self, eig: np.ndarray, alpha: float, beta: float
+    ) -> np.ndarray:
+        """
+        Compute the root split function separating the spectrum into advection dominated eigenvectors and diffusion dominated eigenvectors.
+
+        `eig` is where the function is evaluated, as in `linear_split_function`.
+        """
+        f = (
+            lambda x: beta
+            * self.linear_split_function(x, alpha)
+            * np.sqrt(np.abs(x))
+            * (np.real(x) > 0)
+        )
+        return f(eig)
+
+    def advection_score(self) -> np.ndarray:
+        """
+        How strongly each eigenvector is carried by advection rather than by
+        diffusion.
+
+        For the eigenvalue lambda of an eigenvector, the score is
+
+            r = |Im(lambda) / Re(lambda)| * sqrt(|lambda|),
+
+        the ratio of rotation to decay, weighted by how far out in the
+        spectrum the eigenvalue sits. Eigenvalues with a non-positive real
+        part score zero, since the ratio is meaningless there.
+
+        Returns
+        -------
+        (N,) array of non-negative scores, one per eigenvector.
+        """
+        positive = np.real(self.V) > 0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.abs(np.imag(self.V) / np.real(self.V)) * positive
+            score = ratio * np.sqrt(np.abs(self.V)) * positive
+        return np.nan_to_num(score)
+
+    def dominance_threshold(self, method: str = "spectrum") -> float:
+        """
+        The score above which an eigenvector counts as advection dominated.
+
+        Every choice below is read off the graph itself, so none of them needs
+        a hand-picked constant.
+
+        "spectrum" (the default)
+            The root mean square of the advection scores. An eigenvector is
+            advection dominated when it rotates more than the typical
+            eigenvector of this graph does. Being built from the eigenvalues,
+            it stays meaningful however non-normal the operator is.
+        "operator"
+            ||Q||_F / ||P||_F, the advection part of the operator measured
+            against the diffusion part. It matches "spectrum" closely on a
+            nearly normal operator and drifts away from it otherwise, so the
+            gap between the two is itself a reading of non-normality.
+        "operator_z"
+            ||Z||_F / sqrt(N), with Z = Q P^+. This is the root mean square of
+            the singular values of Z, where "spectrum" uses its eigenvalues.
+        "directionality"
+            ||K||_F / ||S||_F, where S and K are the symmetric and the
+            antisymmetric halves of the adjacency matrix: how directed the
+            edges are, weighted by their weights.
+        "edge_count"
+            The same idea counted rather than weighted: the share of connected
+            node pairs whose two directions carry different weights.
+
+        Returns
+        -------
+        float, the threshold on `advection_score`.
+        """
+        if method == "spectrum":
+            score = self.advection_score()
+            return float(np.sqrt((score**2).mean()))
+
+        if method == "operator":
+            return float(np.linalg.norm(self.Q) / np.linalg.norm(self.P))
+
+        if method == "operator_z":
+            return float(np.linalg.norm(self.Z) / np.sqrt(self.V.shape[0]))
+
+        A = np.asarray(
+            getattr(self, "raw_adj_matrix", self.graph.adj_matrix), dtype=float
+        )
+        if method == "directionality":
+            symmetric, antisymmetric = (A + A.T) / 2, (A - A.T) / 2
+            return float(np.linalg.norm(antisymmetric) / np.linalg.norm(symmetric))
+
+        if method == "edge_count":
+            directed = int((A != A.T).sum() / 2)
+            connected = int(((A != 0) | (A.T != 0)).sum() / 2)
+            return float(directed / connected) if connected else 0.0
+
+        raise ValueError(
+            "method must be one of 'spectrum', 'operator', 'operator_z', "
+            "'directionality', 'edge_count'."
+        )
+
+    def process_dominance(
+        self, method: str = "spectrum", threshold: Optional[float] = None
+    ) -> np.ndarray:
+        """
+        Split the spectrum into advection dominated and diffusion dominated
+        eigenvectors.
+
+        Parameters
+        ----------
+        method : str
+            Which threshold to compare the scores against, see
+            `dominance_threshold`.
+        threshold : float, optional
+            Use this value instead, for a split chosen by hand.
+
+        Returns
+        -------
+        (N,) boolean array, True where the eigenvector is advection dominated.
+        """
+        if threshold is None:
+            threshold = self.dominance_threshold(method)
+        return self.advection_score() >= threshold
